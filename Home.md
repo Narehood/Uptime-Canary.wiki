@@ -5,7 +5,7 @@ dashboard, sign in, create a monitor, and check outage/recovery notifications.
 
 The guide covers Windows/Linux source setup, Docker Compose, Portainer, adding
 HA peers, persistence and common connection problems. Its starting point is
-development checkpoint `be82506` (protocol 18), not a tagged production release.
+development checkpoint `13420f9` (protocol 18), not a tagged production release.
 
 Further documentation:
 

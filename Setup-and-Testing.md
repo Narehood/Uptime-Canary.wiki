@@ -4,8 +4,9 @@ This guide gets one Uptime-Canary node and its dashboard running, then checks
 that monitoring, notifications and restart persistence work for you.
 
 The starting point is development commit
-[`be82506`](https://github.com/Narehood/Uptime-Canary/commit/be82506f64d360e7381e159086c7c20b4760daf9),
-which merged protocol 18. Its tested PR head passed all eight checks, including
+[`13420f9`](https://github.com/Narehood/Uptime-Canary/commit/13420f9a0c99aec61f98b90c1b73acf34e300e68),
+which merged [PR #9](https://github.com/Narehood/Uptime-Canary/pull/9) and retains
+protocol 18. Its identical tested PR head `03d8279` passed all eight checks, including
 22 process proofs on Windows amd64, Linux amd64, Linux arm64 and Alpine.
 Actual PM2 interoperability passed on both native Linux architectures.
 This is a testing checkpoint, not a tagged production release.
@@ -19,7 +20,7 @@ an existing `.env` unchanged rather than creating a separate test installation.
 | Setup | Install on your computer | Dashboard |
 | --- | --- | --- |
 | Local source on Windows amd64 or Linux amd64/arm64, recommended for a first test | Git, Go 1.27.3, Node.js 24.13 or newer within version 24, and npm | `http://127.0.0.1:5173` |
-| Docker Compose | Git, Docker with Compose, and Node.js 24 for the one-time secret-generation helper below | `http://127.0.0.1:8080` |
+| Docker Compose | Git, Docker with Compose, and Node.js 24 for the one-time secret-generation helper below | `http://127.0.0.1:18347` |
 | Portainer | A Linux Docker Standalone environment; build the node and dashboard images on the target Docker host | Your stack's published address |
 
 Node.js is used by the local setup tools and dashboard build. The compiled
@@ -40,7 +41,7 @@ operating-system manager have their own platform requirements.
 ```sh
 git clone https://github.com/Narehood/Uptime-Canary.git Uptime-Canary-testing
 cd Uptime-Canary-testing
-git checkout be82506f64d360e7381e159086c7c20b4760daf9
+git checkout 13420f9a0c99aec61f98b90c1b73acf34e300e68
 ```
 
 The checkout command selects the tested checkpoint. It is normal for Git to
@@ -126,7 +127,7 @@ prefer to supply secrets through Portainer instead, use option 3.
 
 Open:
 
-- Dashboard: <http://127.0.0.1:8080>
+- Dashboard: <http://127.0.0.1:18347>
 - Node health: <http://127.0.0.1:3100/healthz>
 - Node API address to enter in the dashboard: `http://127.0.0.1:3100`
 
@@ -175,7 +176,7 @@ In Portainer:
 4. Use this repository URL for both builds, pinned to the tested checkpoint:
 
    ```text
-   https://github.com/Narehood/Uptime-Canary.git#be82506f64d360e7381e159086c7c20b4760daf9
+   https://github.com/Narehood/Uptime-Canary.git#13420f9a0c99aec61f98b90c1b73acf34e300e68
    ```
 
 5. Build each image with the corresponding values:
@@ -201,7 +202,7 @@ equivalent build steps:
 ```sh
 git clone https://github.com/Narehood/Uptime-Canary.git Uptime-Canary-build
 cd Uptime-Canary-build
-git checkout be82506f64d360e7381e159086c7c20b4760daf9
+git checkout 13420f9a0c99aec61f98b90c1b73acf34e300e68
 docker build -f Dockerfile.node -t uptime-canary-node:development .
 docker build -f Dockerfile.web -t uptime-canary-web:development .
 ```
@@ -213,10 +214,11 @@ names, set `CANARY_NODE_IMAGE` and `CANARY_WEB_IMAGE` in the stack to those name
 
 ### Choose the dashboard host port
 
-Use `18347` if port `8080` is already occupied by another application. Set
-`CANARY_WEB_PORT=18347` explicitly when using the pinned checkpoint above,
-whose original host default was `8080`. The change making `18347` the template
-default is recorded in [PR #9](https://github.com/Narehood/Uptime-Canary/pull/9).
+The default dashboard host port is `18347` in the pinned checkpoint above.
+Set `CANARY_WEB_PORT` explicitly to select another available host port. An
+existing value, including `8080`, remains in effect until you change it and
+redeploy. The default change is recorded in
+[PR #9](https://github.com/Narehood/Uptime-Canary/pull/9).
 The dashboard still listens on port `8080` inside its container.
 
 For example, if your Docker host's LAN address is `192.168.1.20`, set these
@@ -324,7 +326,7 @@ For a LAN or VPN deployment:
 - Put the exact browser origin, including scheme and port, in
   `CANARY_CORS_ORIGINS`. Relaunch a native node, or redeploy the container stack
   to apply the changed environment. A URL path is not part of an
-  origin. `http://localhost:8080` and `http://127.0.0.1:8080` are different origins.
+  origin. `http://localhost:18347` and `http://127.0.0.1:18347` are different origins.
 - Enter a browser-reachable node URL in the dashboard. A Docker service name
   such as `node` is not normally an address your browser can resolve.
 - Use HTTPS for traffic outside a trusted private network. An HTTPS dashboard
