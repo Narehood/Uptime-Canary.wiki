@@ -187,7 +187,7 @@ In Portainer:
 
 6. Wait for each build to finish successfully and confirm both tags appear
    in **Images** on the target environment.
-7. Deploy or redeploy the combined stack with Compose path
+7. After setting the variables below, deploy or redeploy the combined stack with Compose path
    `deploy/portainer-stack.yml`. Keep the same node ID, tokens and stack name.
 
 Use the full repository URL as the build context, not a raw Dockerfile URL:
@@ -210,6 +210,36 @@ An image built on your desktop or the Portainer server is not automatically
 available to a different remote Docker environment. Build on the target host,
 or publish to your registry and pull it there. If you choose different image
 names, set `CANARY_NODE_IMAGE` and `CANARY_WEB_IMAGE` in the stack to those names.
+
+### Choose the dashboard host port
+
+Use `18347` if port `8080` is already occupied by another application. Set
+`CANARY_WEB_PORT=18347` explicitly when using the pinned checkpoint above,
+whose original host default was `8080`. The change making `18347` the template
+default is recorded in [PR #9](https://github.com/Narehood/Uptime-Canary/pull/9).
+The dashboard still listens on port `8080` inside its container.
+
+For example, if your Docker host's LAN address is `192.168.1.20`, set these
+stack environment variables in Portainer. Replace the example IP with your
+actual Docker host's LAN address:
+
+```text
+CANARY_WEB_PORT=18347
+CANARY_WEB_BIND_ADDRESS=192.168.1.20
+CANARY_BIND_ADDRESS=192.168.1.20
+CANARY_CORS_ORIGINS=http://192.168.1.20:18347
+```
+
+Then open the dashboard at `http://192.168.1.20:18347` and enter
+`http://192.168.1.20:3100` as its node API address. Both host bind-address
+settings default to `127.0.0.1`, so changing only the port does not make a
+loopback-only installation reachable from another computer. Keep loopback
+bindings if you are accessing it locally or through a host-local reverse proxy.
+
+An existing `CANARY_WEB_PORT` override remains in effect. Update the exact
+`CANARY_CORS_ORIGINS` browser origin on every node whenever the dashboard's
+host port or address changes, then redeploy/restart the node. Do not regenerate
+tokens or replace database/identity volumes to change a dashboard port.
 
 ### Generate the Portainer tokens
 
