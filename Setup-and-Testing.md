@@ -160,6 +160,43 @@ intended commit on the Docker host where the stack will run, or supply images
 through your own registry. Each monitoring host needs a unique node ID and
 its own database and identity volumes.
 
+### Generate the Portainer tokens
+
+For either the combined dashboard/node stack or a node-only stack, generate
+two independent random tokens: one for `CANARY_ADMIN_TOKEN` and one for
+`CANARY_CLUSTER_TOKEN`. The commands below produce 32-byte tokens written as
+64 hexadecimal characters.
+
+**Windows PowerShell:** this generates both values, labelled with their field
+names. It works without Node.js or OpenSSL:
+
+```powershell
+$rng = [Security.Cryptography.RandomNumberGenerator]::Create()
+foreach ($name in 'CANARY_ADMIN_TOKEN', 'CANARY_CLUSTER_TOKEN') {
+    $bytes = New-Object byte[] 32
+    $rng.GetBytes($bytes)
+    "$name=$([BitConverter]::ToString($bytes).Replace('-', '').ToLowerInvariant())"
+}
+$rng.Dispose()
+```
+
+**Linux with OpenSSL:** run this command twice, using the first result for the
+admin token and the second result for the cluster token:
+
+```sh
+openssl rand -hex 32
+```
+
+In Portainer's stack environment variables, paste only the generated value
+into each matching field; do not include the `CANARY_ADMIN_TOKEN=` or
+`CANARY_CLUSTER_TOKEN=` label in the value box. Keep the tokens private.
+Use the admin token for the first dashboard sign-in. Share the cluster token
+with future peer nodes, while giving each node its own admin token.
+
+For your first node, `CANARY_NODE_ID=canary-main` is a valid choice. Choose it
+before the first startup, keep it stable and use a different ID for every
+additional node. `CANARY_NODE_NAME` is the friendly display name.
+
 ## First monitoring and notification test
 
 Use a dedicated test notification destination that you control.
