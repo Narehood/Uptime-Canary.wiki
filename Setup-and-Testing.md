@@ -4,11 +4,12 @@ This guide gets one Uptime-Canary node and its dashboard running, then checks
 that monitoring, notifications and restart persistence work for you.
 
 The starting point is development commit
-[`13420f9`](https://github.com/Narehood/Uptime-Canary/commit/13420f9a0c99aec61f98b90c1b73acf34e300e68),
-which merged [PR #9](https://github.com/Narehood/Uptime-Canary/pull/9) and retains
-protocol 18. Its identical tested PR head `03d8279` passed all eight checks, including
-22 process proofs on Windows amd64, Linux amd64, Linux arm64 and Alpine.
-Actual PM2 interoperability passed on both native Linux architectures.
+[`187afae`](https://github.com/Narehood/Uptime-Canary/commit/187afaedb0fa572f4168bff0cf88e34d7698b100),
+which merged [PR #10](https://github.com/Narehood/Uptime-Canary/pull/10) and retains
+protocol 18. Its tested PR head passed both image builds, Compose/runtime and
+race checks, and all 22 Alpine process proofs. The subsequent publishing run
+successfully pulled both published images without credentials and checked
+their source revision. The published container profile is Linux amd64.
 This is a testing checkpoint, not a tagged production release.
 
 Use a new test checkout for your first run. An existing checkout may already
@@ -21,13 +22,14 @@ an existing `.env` unchanged rather than creating a separate test installation.
 | --- | --- | --- |
 | Local source on Windows amd64 or Linux amd64/arm64, recommended for a first test | Git, Go 1.27.3, Node.js 24.13 or newer within version 24, and npm | `http://127.0.0.1:5173` |
 | Docker Compose | Git, Docker with Compose, and Node.js 24 for the one-time secret-generation helper below | `http://127.0.0.1:18347` |
-| Portainer | A Linux Docker Standalone environment; build the node and dashboard images on the target Docker host | Your stack's published address |
+| Portainer | A Linux amd64 Docker Standalone environment; images are pulled from GitHub | Your stack's published address, port `18347` by default |
 
 Node.js is used by the local setup tools and dashboard build. The compiled
 monitoring node runs independently of Node.js, PM2, the dashboard and its peers.
-The Docker images build their own Go and web dependencies; Go is not needed on
-the Docker host. The Portainer instructions also explain setup without a local
-Node.js installation.
+GitHub Actions builds the published images; Portainer deployments need neither
+Go nor Node.js on the Docker host. The Compose option uses Node.js only for
+its one-time configuration helper. Portainer users can generate tokens with
+PowerShell or OpenSSL as described below.
 
 ## Option 1: Run locally from source
 
@@ -41,7 +43,7 @@ operating-system manager have their own platform requirements.
 ```sh
 git clone https://github.com/Narehood/Uptime-Canary.git Uptime-Canary-testing
 cd Uptime-Canary-testing
-git checkout 13420f9a0c99aec61f98b90c1b73acf34e300e68
+git checkout 187afaedb0fa572f4168bff0cf88e34d7698b100
 ```
 
 The checkout command selects the tested checkpoint. It is normal for Git to
@@ -113,12 +115,13 @@ executable before contacting the node.
 Use Docker Desktop with Linux containers on Windows/macOS, or Docker Engine and
 Compose on Linux. Use a new checkout, as in option 1, and select the same commit.
 
-Generate the local configuration, then build and start both services:
+Generate the local configuration, then pull and start the published services:
 
 ```sh
 npm run init
-docker compose --profile web up --build -d
-docker compose ps
+docker compose --env-file .env -f deploy/portainer-stack.yml pull
+docker compose --env-file .env -f deploy/portainer-stack.yml up -d
+docker compose --env-file .env -f deploy/portainer-stack.yml ps
 ```
 
 No `npm ci` is needed just to run the initializer: it uses Node's built-in
@@ -138,79 +141,73 @@ not proxy API calls or hold the node's credentials.
 Useful commands:
 
 ```sh
-docker compose logs --tail 100 node
-docker compose --profile web logs --tail 100 web
-docker compose --profile web stop
-docker compose --profile web start
+docker compose --env-file .env -f deploy/portainer-stack.yml logs --tail 100 node
+docker compose --env-file .env -f deploy/portainer-stack.yml logs --tail 100 web
+docker compose --env-file .env -f deploy/portainer-stack.yml stop
+docker compose --env-file .env -f deploy/portainer-stack.yml start
 ```
 
 The node uses separate named volumes for its database (`canary-data`) and
 identity state (`canary-identity`). Keep your Compose project/directory name
 stable so a later start selects the same volumes. Ordinary `docker compose down`
 keeps them; adding `--volumes` removes persistent data and is not a restart.
+Keep using the same Compose file and project name for that installation.
+The root `compose.yaml` remains an optional source-build setup, using
+`docker compose --profile web up --build -d` instead of these registry commands.
 
 ## Option 3: Portainer
 
 Follow the detailed
 [Portainer and separate stacks guide](https://github.com/Narehood/Uptime-Canary/blob/main/docs/portainer.md).
-It covers image builds, the exact stack variables, separate node/dashboard
+It covers registry images, the exact stack variables, separate node/dashboard
 stacks, LAN access and reverse proxies.
 
-There are no published release images to pull. Build the images from the
-intended commit on the Docker host where the stack will run, or supply images
-through your own registry. Each monitoring host needs a unique node ID and
-its own database and identity volumes.
+Each monitoring host needs a unique node ID and its own database and identity
+volumes. Published development images are available from GitHub Container
+Registry; there is no local image build step and no registry login is needed.
 
-### Build both images before deploying the bundle
+<a id="build-both-images-before-deploying-the-bundle"></a>
 
-The combined stack uses `uptime-canary-node:development` and
-`uptime-canary-web:development`. These are local image names, not published
-images. The stack does not build them or pull them from a registry. Build
-both images on the same Docker host/environment where you deploy the stack.
+### Pull the bundle images from GitHub
 
-In Portainer:
+The combined stack pulls these defaults automatically:
 
-1. Select the environment that will run the stack.
-2. Open **Images**, then **Build a new image**.
-3. Select the URL build method (under **Upload** in some versions).
-4. Use this repository URL for both builds, pinned to the tested checkpoint:
+| Service | Image |
+| --- | --- |
+| Node | `ghcr.io/narehood/uptime-canary-node:latest` |
+| Dashboard | `ghcr.io/narehood/uptime-canary-web:latest` |
 
-   ```text
-   https://github.com/Narehood/Uptime-Canary.git#13420f9a0c99aec61f98b90c1b73acf34e300e68
-   ```
+In Portainer, select the target environment, then **Stacks → Add stack →
+Repository**. Use these values:
 
-5. Build each image with the corresponding values:
+- Repository: `https://github.com/Narehood/Uptime-Canary`
+- Repository reference: `refs/heads/main`
+- Compose path: `deploy/portainer-stack.yml`
 
-   | Image name/tag | Dockerfile path |
-   | --- | --- |
-   | `uptime-canary-node:development` | `Dockerfile.node` |
-   | `uptime-canary-web:development` | `Dockerfile.web` |
+Enter the node ID, tokens, browser origin and bind addresses below, then deploy
+the stack. Keep its stack name stable so existing data and identity volumes
+remain attached. Portainer pulls the images from GHCR; it does not build them.
 
-6. Wait for each build to finish successfully and confirm both tags appear
-   in **Images** on the target environment.
-7. After setting the variables below, deploy or redeploy the combined stack with Compose path
-   `deploy/portainer-stack.yml`. Keep the same node ID, tokens and stack name.
+`latest` follows `main`. To select this guide's published source checkpoint
+for both services, set this optional stack variable:
 
-Use the full repository URL as the build context, not a raw Dockerfile URL:
-the Dockerfiles need the application files from that repository. Portainer's
-[image-build instructions](https://docs.portainer.io/user/docker/images/build)
-describe its URL and Dockerfile-path fields.
-
-If you have terminal access to the target Docker host instead, these are the
-equivalent build steps:
-
-```sh
-git clone https://github.com/Narehood/Uptime-Canary.git Uptime-Canary-build
-cd Uptime-Canary-build
-git checkout 13420f9a0c99aec61f98b90c1b73acf34e300e68
-docker build -f Dockerfile.node -t uptime-canary-node:development .
-docker build -f Dockerfile.web -t uptime-canary-web:development .
+```text
+CANARY_IMAGE_TAG=sha-187afaedb0fa572f4168bff0cf88e34d7698b100
 ```
 
-An image built on your desktop or the Portainer server is not automatically
-available to a different remote Docker environment. Build on the target host,
-or publish to your registry and pull it there. If you choose different image
-names, set `CANARY_NODE_IMAGE` and `CANARY_WEB_IMAGE` in the stack to those names.
+Use the same image tag on all cluster nodes and upgrade them together. A commit
+tag identifies source; use a full image digest override for fixed image bytes.
+Available tags appear in [GitHub Packages](https://github.com/Narehood/Uptime-Canary/packages),
+and the [Container images workflow](https://github.com/Narehood/Uptime-Canary/actions/workflows/container-images.yml)
+records publishing and anonymous-pull checks.
+
+**Updating an older stack:** select the current `main` repository reference,
+or this guide's commit, rather than a pre-publication checkout. Remove old
+`CANARY_NODE_IMAGE=uptime-canary-node:development` and
+`CANARY_WEB_IMAGE=uptime-canary-web:development` overrides to use the registry
+defaults. Remove an old `CANARY_PULL_POLICY=never`, or set it to `missing`.
+Redeploy while retaining your node ID, tokens, stack name and both volumes.
+Explicit full image overrides remain available for your own registry or digest.
 
 ### Choose the dashboard host port
 
@@ -365,7 +362,7 @@ permitted; the system does not promise global exactly-once notification delivery
 | Go is missing or too old | Install Go 1.27.3 for this checkpoint. The wrapper checks `CANARY_GO`, then `.canary/tools/go`, then `go` on `PATH`. |
 | Node/npm version error | Use Node.js 24.13 or newer within version 24. |
 | Initializer says `.env` already exists | It preserved your existing settings. Use those credentials for that installation, or choose a separate test checkout. |
-| Portainer says `No such image: uptime-canary-node:development` or `uptime-canary-web:development` | Build both images on the target Docker environment using the image-build steps above, then redeploy. The stack does not build or pull them automatically. |
+| Portainer says `No such image: uptime-canary-node:development` or `uptime-canary-web:development` | Select the current `main` repository reference and `deploy/portainer-stack.yml`. Remove old local-development image overrides and `CANARY_PULL_POLICY=never`, then redeploy. The updated stack pulls both GHCR images automatically. |
 | Node health URL does not open | Check the node terminal/container logs, port 3100 availability, bind address and firewall. |
 | Dashboard loads but cannot connect | Check the browser-reachable API URL, CORS origin, HTTPS/mixed content and node health. |
 | Admin token is rejected | Use the account token for that node. Bootstrap variables only initialize an empty account database; editing them does not reset existing credentials. See the authentication recovery documentation. |
