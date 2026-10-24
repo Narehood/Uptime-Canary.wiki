@@ -238,8 +238,13 @@ bindings if you are accessing it locally or through a host-local reverse proxy.
 
 An existing `CANARY_WEB_PORT` override remains in effect. Update the exact
 `CANARY_CORS_ORIGINS` browser origin on every node whenever the dashboard's
-host port or address changes, then redeploy/restart the node. Do not regenerate
-tokens or replace database/identity volumes to change a dashboard port.
+host port or address changes, then redeploy the affected Portainer stack(s).
+For the combined bundle, redeploy it once. With separate stacks, redeploy the
+node stack for CORS changes and the dashboard stack for host-port changes.
+A plain container restart retains its previous environment and port bindings.
+Compose users should use `docker compose up -d` with the same Compose file,
+project name and environment values originally used. Do not regenerate tokens
+or replace database/identity volumes to change a dashboard port.
 
 ### Generate the Portainer tokens
 
@@ -317,7 +322,8 @@ For a LAN or VPN deployment:
   The local Vite development server also binds loopback by default; use the
   container/static dashboard deployment for a shared installation.
 - Put the exact browser origin, including scheme and port, in
-  `CANARY_CORS_ORIGINS`, then restart the node. A URL path is not part of an
+  `CANARY_CORS_ORIGINS`. Relaunch a native node, or redeploy the container stack
+  to apply the changed environment. A URL path is not part of an
   origin. `http://localhost:8080` and `http://127.0.0.1:8080` are different origins.
 - Enter a browser-reachable node URL in the dashboard. A Docker service name
   such as `node` is not normally an address your browser can resolve.
@@ -340,7 +346,8 @@ Start with one node working before adding HA:
    `[{"id":"canary-office","url":"http://10.0.0.12:3100"}]` on a trusted VPN.
    Configure the reciprocal entry on `canary-office`.
 4. Use addresses each node can reach; `127.0.0.1` refers to that node's own
-   host/container. Restart after changing environment configuration.
+   host/container. Relaunch native nodes after environment changes; for
+   containers, redeploy the stack so the containers receive the new settings.
 5. Assign the intended nodes to each monitor. Connecting a dashboard to two
    nodes does not configure peering between them.
 6. Run matching versions: protocol 18 nodes reject peers using another protocol.
