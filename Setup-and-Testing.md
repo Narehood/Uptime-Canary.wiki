@@ -4,19 +4,24 @@ This guide gets one Uptime-Canary node and its dashboard running, then checks
 that monitoring, notifications and restart persistence work for you.
 
 The container instructions describe development checkpoint
-[`103f5c4`](https://github.com/Narehood/Uptime-Canary/commit/103f5c45f64d788f02df0a6393ac2b3fdbd42f0b),
-which merged [PR #11](https://github.com/Narehood/Uptime-Canary/pull/11).
-The tested PR head `83596cc` passed native Windows amd64, Linux amd64 and
-Linux arm64 packaging with 22/22 process proofs on each platform, both Linux
-real-PM2 checks, Alpine runtime/race/Compose checks and both image builds.
-Protocol 18 is unchanged. Published containers are **Linux amd64 only**;
+[`34442cc`](https://github.com/Narehood/Uptime-Canary/commit/34442cc040f2b00f17ba45b3a6bfb338d0552b14),
+which merged [PR #12](https://github.com/Narehood/Uptime-Canary/pull/12).
+The tested PR head `75866ec` passed native Windows amd64, Linux amd64 and
+Linux arm64 packaging with 23/23 process proofs on each platform, actual PM2
+and sandboxed Chromium on both Linux architectures, both published-baseline
+upgrade cases on Linux amd64, Alpine runtime/race/Compose checks and all three
+image builds. CodeRabbit skipped source review because of file and usage
+limits. Protocol **19** requires a coordinated upgrade of older peers.
+Published containers are **Linux amd64 only**;
 native arm64 binary validation does not establish an arm64 container image.
 This is a testing checkpoint, not a tagged production release.
 
-The [publication run](https://github.com/Narehood/Uptime-Canary/actions/runs/40146550582)
-published both matching images and passed credential-free Docker pulls. Their
-`latest` and `sha-103f5c45f64d788f02df0a6393ac2b3fdbd42f0b` tags were also
-checked independently for anonymous registry access and the matching revision.
+The [publication run](https://github.com/Narehood/Uptime-Canary/actions/runs/40187171737)
+published the node, dashboard and optional GameDig service images and passed
+credential-free Docker pulls. Their `latest` and
+`sha-34442cc040f2b00f17ba45b3a6bfb338d0552b14` tags were also checked
+independently for anonymous registry access and the matching revision. The
+normal bundle uses only the node and dashboard images.
 
 **The normal container flow is now:** open the dashboard, create its first
 owner account, sign in, then select or add nodes. The bundled local node is
@@ -27,6 +32,10 @@ dashboard; its server contacts the nodes. Node accounts remain separate.
 For NetBird, Tailscale or another reverse proxy, also read
 [VPN and reverse-proxy setup](VPN-and-Reverse-Proxy-Setup). An existing
 installation should use the upgrade steps below before changing its routes.
+
+For a fresh bundle, start with the [complete environment example](#bundle-environment-settings-env)
+below. To use an AI agent, follow [Agent-assisted setup](Agent-Assisted-Setup)
+and copy its starting prompt.
 
 Use a new test checkout for your first run. An existing checkout may already
 contain a private configuration and database; the initialization script leaves
@@ -63,7 +72,7 @@ operating-system manager have their own platform requirements.
 ```sh
 git clone https://github.com/Narehood/Uptime-Canary.git Uptime-Canary-testing
 cd Uptime-Canary-testing
-git checkout 103f5c45f64d788f02df0a6393ac2b3fdbd42f0b
+git checkout 34442cc040f2b00f17ba45b3a6bfb338d0552b14
 ```
 
 The checkout command selects the tested checkpoint. It is normal for Git to
@@ -148,6 +157,11 @@ No `npm ci` is needed just to run the initializer: it uses Node's built-in
 modules. Node.js and npm are only needed on the host for that helper. If you
 prefer to supply secrets through Portainer instead, use option 3.
 
+For a custom domain, LAN access or a remote proxy, edit your private `.env`
+locally using the [bundle environment settings](#bundle-environment-settings-env)
+before running Compose. The initializer's localhost origins do not allow your
+external HTTPS domain automatically. Keep its generated tokens.
+
 Open the dashboard at <http://127.0.0.1:18347>. The node's optional health
 endpoint is <http://127.0.0.1:3100/healthz>; its URL is **not** entered in the
 container dashboard's sign-in form. The bundle already supplies its private
@@ -229,11 +243,91 @@ Enter the node ID, tokens, browser origin and bind addresses below, then deploy
 the stack. Keep its stack name stable so existing data and identity volumes
 remain attached. Portainer pulls the images from GHCR; it does not build them.
 
+### Bundle environment settings (.env)
+
+Use this with **`deploy/portainer-stack.yml`**, the combined node and dashboard
+stack. The four required values are the node ID, admin token, cluster token and
+dashboard origin. The other three values below make the network bindings
+explicit, which matters when NetBird or another proxy runs on a different host.
+
+In Portainer, enter these under the stack's **Environment variables**, either
+as separate name/value fields or with **Load variables from .env file**. With
+Docker Compose, save them in a private `.env` and use `--env-file .env` as in
+option 2. Do not add an `env_file` entry to the template or commit the file.
+Portainer documents both input methods under
+[adding a stack](https://docs.portainer.io/user/docker/stacks/add).
+
+```dotenv
+CANARY_NODE_ID=canary-main
+CANARY_ADMIN_TOKEN=REPLACE_WITH_YOUR_RANDOM_ADMIN_TOKEN
+CANARY_CLUSTER_TOKEN=REPLACE_WITH_YOUR_SEPARATE_RANDOM_CLUSTER_TOKEN
+CANARY_CORS_ORIGINS=https://canary.example.com
+
+CANARY_WEB_BIND_ADDRESS=192.168.1.20
+CANARY_WEB_PORT=18347
+CANARY_BIND_ADDRESS=127.0.0.1
+```
+
+**Replace the example domain, private IP and token placeholders before deploying.**
+Use an IP assigned to the **Docker host** and reachable by your proxy. For
+NetBird, that can be the Docker host's NetBird IP. It is not the browser's IP,
+the proxy server's IP, or a Docker container's IP.
+
+| Variable | What to enter | Required or default |
+| --- | --- | --- |
+| `CANARY_NODE_ID` | A stable, unique identity such as `canary-main`; each additional node needs a different one. | Required |
+| `CANARY_ADMIN_TOKEN` | A random node administrator/enrollment token. Keep the current value for an existing node. | Required |
+| `CANARY_CLUSTER_TOKEN` | A different random token; share it only among that cluster's HA peers. | Required |
+| `CANARY_CORS_ORIGINS` | The exact address in the browser, such as `https://canary.example.com`, without a path or trailing slash. For direct LAN access use `http://192.168.1.20:18347`. | Required |
+| `CANARY_WEB_BIND_ADDRESS` | The Docker host interface the proxy or browser can reach. Use `127.0.0.1` for host-local access or host-local Tailscale Serve. A remote proxy needs a reachable private interface. | Defaults to `127.0.0.1` |
+| `CANARY_WEB_PORT` | An available dashboard **host** port; use this same port in the proxy target. | Defaults to `18347` |
+| `CANARY_BIND_ADDRESS` | The node API's host binding. Keep `127.0.0.1` for a bundled local node unless a remote dashboard or HA peer needs private access. | Defaults to `127.0.0.1` |
+
+Generate the two tokens with the [PowerShell or OpenSSL commands below](#generate-the-portainer-tokens).
+Never deploy the placeholder text. In separate Portainer fields, put only the
+value in the value box, without the variable name or `=`.
+
+No separate `CANARY_LOCAL_NODE_URL`, `CANARY_LOCAL_NODE_TOKEN` or
+`CANARY_DASHBOARD_ORIGINS` entry is needed for this bundle. The template supplies
+`http://node:3100`, uses the admin token for enrollment, and passes your CORS
+origin to the dashboard server. The internal node listener also stays at
+`0.0.0.0:3100`; the bind variables above control published host ports.
+The owner account and password are created on the dashboard after deployment.
+
+For a **standalone dashboard**, use `deploy/portainer-dashboard.yml`, set its
+origin and web binding, and leave both local-node variables blank to begin with
+no nodes. A **node-only** deployment uses `deploy/portainer-node.yml` and has no
+dashboard web port. See [separate stacks](https://github.com/Narehood/Uptime-Canary/blob/main/docs/portainer.md#deploy-separate-dashboard-and-node-stacks).
+
+Changing an environment value requires **redeploying the stack**. A restart
+alone keeps the existing environment and host bindings. For a new application
+version in Portainer, enable **Re-pull image** when redeploying. Retain the same
+stack name, node ID, credentials and all four data/identity volumes.
+
+### One proxy target for the whole dashboard
+
+For a dashboard behind NetBird or another reverse proxy, configure:
+
+| Setting | Value |
+| --- | --- |
+| Public address | `https://canary.example.com` |
+| Location/path | `/` |
+| Backend | `http://192.168.1.20:18347` (your Docker host's reachable private IP) |
+| Preserve Full Path | **Enabled** |
+| Separate `/api` or `/api/` target | **Remove it** |
+
+The root target handles the page **and** `/api/`. An old `/api/` target to port
+3100 overrides that route and can break dashboard sign-in even when the page
+loads. Keep proxy authentication on the whole dashboard. Read the
+[NetBird instructions](VPN-and-Reverse-Proxy-Setup#netbird-reverse-proxy).
+
+### Choose an image version
+
 `latest` follows `main`. To select this guide's published source checkpoint
 for both services, set this optional stack variable:
 
 ```text
-CANARY_IMAGE_TAG=sha-103f5c45f64d788f02df0a6393ac2b3fdbd42f0b
+CANARY_IMAGE_TAG=sha-34442cc040f2b00f17ba45b3a6bfb338d0552b14
 ```
 
 Use the same image tag on all cluster nodes and upgrade them together. A commit
@@ -264,6 +358,11 @@ records publishing and anonymous-pull checks.
 Do not regenerate credentials or replace identity/database volumes as an
 upgrade step. Updating environment values requires redeployment of the affected
 stack with its existing name and volumes.
+
+For a protocol-18 installation, upgrade all peers to protocol 19 together using
+the [coordinated upgrade procedure](https://github.com/Narehood/Uptime-Canary/blob/main/docs/upgrades.md).
+Mixed versions refuse peer exchange. Preserve the original state and take the
+documented backups before upgrading; these are not fresh-install instructions.
 
 ### Create the first dashboard owner
 
@@ -438,7 +537,7 @@ peering:
    configure peering, change its identity or copy an unrelated cluster's
    monitoring configuration. A selected entry node shows its own cluster's
    replicated view; the dashboard does not combine unrelated monitor lists.
-6. Use matching versions across peers. Protocol 18 rejects another peer
+6. Use matching versions across peers. Protocol 19 rejects another peer
    protocol. The published images here are amd64; use the validated native
    arm64 profile when appropriate rather than assuming an arm64 image exists.
 
@@ -455,7 +554,7 @@ permitted; the system does not promise global exactly-once notification delivery
 | Initializer says `.env` already exists | It preserved your existing settings. Use those credentials for that installation, or choose a separate test checkout. |
 | Portainer says `No such image: uptime-canary-node:development` or `uptime-canary-web:development` | Select the current `main` repository reference and `deploy/portainer-stack.yml`. Remove old local-development image overrides and `CANARY_PULL_POLICY=never`, then redeploy. The updated stack pulls both GHCR images automatically. |
 | Node health URL does not open | Check the node terminal/container logs, port 3100 availability, bind address and firewall. |
-| Container dashboard loads but sign-in fails | Route all paths, including `/api/`, to port 18347; allow the dashboard origin, preserve its Authorization header and complete proxy sign-in. Node availability does not control dashboard login. |
+| Container dashboard loads but says "This dashboard isn't ready" or its sign-in status cannot be read | Remove any separate `/api` or `/api/` proxy target, particularly one to port 3100. Keep one `/` target to dashboard port 18347 with Preserve Full Path enabled. Then retry or reload. Also check the exact allowed origin and proxy session. Dashboard sign-in does not depend on node availability. |
 | A registered node cannot be reached | Check its saved URL, DNS, private routing, certificate and enrollment credential from the dashboard container. Browser VPN access alone is insufficient. |
 | Admin token is rejected | A node enrollment token is not a dashboard login. Use the dashboard account/password for sign-in and a current node administrator token for enrollment. Bootstrap variables only initialize an empty account database; editing them does not reset existing credentials. See the authentication recovery documentation. |
 | A monitor remains Pending | Check its required local service/socket/account and worker availability. For PM2, only version 6.0.8 is in the tested profile; actual Windows PM2 interoperability remains unverified. |
@@ -479,4 +578,5 @@ Further reference:
 - [Authentication and account recovery](https://github.com/Narehood/Uptime-Canary/blob/main/docs/authentication.md)
 - [Notification configuration and delivery](https://github.com/Narehood/Uptime-Canary/blob/main/docs/notifications.md)
 - [PM2 deployment prerequisites](https://github.com/Narehood/Uptime-Canary/blob/main/docs/pm2-monitors.md)
-- [Protocol 18 acceptance record](https://github.com/Narehood/Uptime-Canary/pull/8)
+- [Protocol 19 checkpoint](https://github.com/Narehood/Uptime-Canary/pull/12)
+- [Agent-assisted setup and starting prompt](Agent-Assisted-Setup)

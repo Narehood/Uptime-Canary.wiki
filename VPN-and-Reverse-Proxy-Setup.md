@@ -15,27 +15,40 @@ viewers read with the node's own secret redaction. Selecting a node needs no
 additional sign-in. Registering nodes does not join their HA clusters or change
 peer settings. Monitoring and alerts continue when the dashboard is stopped.
 
-**Version requirement:** this guide uses the dashboard account server from
-[PR #11](https://github.com/Narehood/Uptime-Canary/pull/11), merged as `103f5c4`.
-Use matching node and dashboard image tags; the pinned checkpoint is
-`sha-103f5c45f64d788f02df0a6393ac2b3fdbd42f0b`.
+**Version requirement:** this guide uses the dashboard account server introduced
+in [PR #11](https://github.com/Narehood/Uptime-Canary/pull/11) and the protocol-19
+checkpoint from [PR #12](https://github.com/Narehood/Uptime-Canary/pull/12), merged
+as `34442cc`. Use matching node and dashboard image tags; the pinned checkpoint
+is `sha-34442cc040f2b00f17ba45b3a6bfb338d0552b14`. Upgrade older peers together.
 The original `187afae` images used direct browser
 connections. Check the [publishing workflow](https://github.com/Narehood/Uptime-Canary/actions/workflows/container-images.yml)
 and published tags before changing a working proxy route. These are development
 images; a passing component or proxy fixture is not release approval.
-Both images passed anonymous Docker pulls in the
-[publication run](https://github.com/Narehood/Uptime-Canary/actions/runs/40146550582).
+The node, dashboard and optional GameDig images passed anonymous Docker pulls
+in the [publication run](https://github.com/Narehood/Uptime-Canary/actions/runs/40187171737).
 
 ## Deploy and create the dashboard owner
 
 For the bundle, deploy `deploy/portainer-stack.yml` with the usual persistent
 node ID, separate random admin/cluster tokens, and exact browser origin:
 
-```text
+```dotenv
 CANARY_NODE_ID=canary-main
+CANARY_ADMIN_TOKEN=REPLACE_WITH_YOUR_RANDOM_ADMIN_TOKEN
+CANARY_CLUSTER_TOKEN=REPLACE_WITH_YOUR_SEPARATE_RANDOM_CLUSTER_TOKEN
 CANARY_CORS_ORIGINS=https://canary.example.com
+CANARY_WEB_BIND_ADDRESS=192.168.1.20
 CANARY_WEB_PORT=18347
+CANARY_BIND_ADDRESS=127.0.0.1
 ```
+
+Replace the placeholders and example domain/IP. The web bind address must be
+an interface assigned to the **Docker host** that your proxy can reach, such
+as that host's NetBird IP. Keep `127.0.0.1` instead when the proxy runs directly
+on that same host. The bundled node remains reachable internally through Docker.
+In Portainer, enter name/value pairs or use **Load variables from .env file**;
+Compose users keep a private `.env`. See the
+[complete variable table](Setup-and-Testing#bundle-environment-settings-env).
 
 Generate independent secrets using the [setup guide](Setup-and-Testing#generate-the-portainer-tokens).
 Keep the existing node ID, tokens, `canary-data` and `canary-identity` volumes
@@ -90,7 +103,21 @@ DNS resolution needed for each private origin.
 
 ## NetBird reverse proxy
 
-Use one root target with the full path preserved:
+**Use one root target. Remove any separate `/api` or `/api/` target.** This is
+required even if the dashboard page already loads: a more specific API target
+can send sign-in requests to the wrong service.
+
+| NetBird target setting | Value |
+| --- | --- |
+| Peer/resource | The Docker host running the dashboard |
+| Location | `/` |
+| Protocol | `http://` for the private published port |
+| Host/IP | That Docker host's reachable private IP, matching `CANARY_WEB_BIND_ADDRESS` |
+| Port | `18347`, or your chosen `CANARY_WEB_PORT` |
+| Preserve Full Path | **Enabled** |
+| Separate `/api` or `/api/` target | **Remove it** |
+
+The resulting route is:
 
 ```text
 https://canary.example.com/ -> http://<dashboard-host-private-IP>:18347
@@ -102,12 +129,19 @@ Select the intended SSO/service access policy. NetBird documents that path
 prefixes are normally stripped unless preservation is enabled; see
 [path routing](https://docs.netbird.io/manage/reverse-proxy#path-based-routing).
 
-After updating to the account-server images, remove an earlier separate `/api/`
-target to port 3100: that would bypass the dashboard's account service. Both UI
-and API now go through port 18347. Keep the entire dashboard protected. Set
+After updating to the account-server images, an earlier separate `/api/` target
+to port 3100 bypasses the dashboard's account service. Both UI and API now go
+through port 18347. Do not replace it with another API-only target. Keep the
+entire dashboard protected. Set
 `CANARY_CORS_ORIGINS` to the exact external URL origin, without a trailing slash,
 and **redeploy** the dashboard after changing it. A restart alone retains the
 old container environment and port mappings.
+
+If you see **"This dashboard isn't ready"** and **"Its sign-in status couldn't
+be read"**, check the target list first. Removing an old API target resolved
+this symptom in the operator's reported NetBird deployment. Keep only the root
+target above and reload. That report establishes this routing fix for that
+installation; it is not a test of every NetBird policy or version.
 
 Use SSO/session authentication without consuming Canary's `Authorization`
 header. NetBird's header authentication strips the header that matched before
@@ -165,8 +199,9 @@ Use the same single-origin pattern with Traefik, Caddy, Nginx Proxy Manager or
 a cookie-gated proxy. Preserve paths, query strings, request bodies and Canary's
 Authorization header. Keep TLS verification enabled on HTTPS node connections.
 
-- **UI loads, sign-in status fails:** verify that `/api/` reaches the dashboard
-  server on 18347, not the monitoring node on 3100.
+- **UI loads, sign-in status fails:** remove the separate `/api` or `/api/`
+  target. Keep one `/` target to dashboard port 18347 with Preserve Full Path
+  enabled, then retry or reload. The node on 3100 does not own dashboard login.
 - **Origin is not allowed:** correct the dashboard's exact allowed origin and
   redeploy it. Node CORS allowances apply separately to older direct/static
   browser access; server-to-node requests send no browser Origin.
@@ -186,6 +221,10 @@ Authorization header. Keep TLS verification enabled on HTTPS node connections.
   protects those links. External image fetchers cannot authenticate to that
   private site; a public Canary projection does not override the proxy policy.
 
-These provider instructions describe configuration. Synthetic cookie-proxy
-checks do not establish interoperability with every NetBird or Tailscale
-version, account policy or network layout.
+These provider instructions describe configuration. In addition to synthetic
+cookie-proxy checks, an operator reported the NetBird API-target correction
+above working. Live Tailscale operation and every NetBird/Tailscale version,
+account policy or network layout are not established by that report.
+
+For guided installation with an AI assistant, use
+[Agent-assisted setup and its starting prompt](Agent-Assisted-Setup).
