@@ -3,14 +3,30 @@
 This guide gets one Uptime-Canary node and its dashboard running, then checks
 that monitoring, notifications and restart persistence work for you.
 
-The starting point is development commit
-[`187afae`](https://github.com/Narehood/Uptime-Canary/commit/187afaedb0fa572f4168bff0cf88e34d7698b100),
-which merged [PR #10](https://github.com/Narehood/Uptime-Canary/pull/10) and retains
-protocol 18. Its tested PR head passed both image builds, Compose/runtime and
-race checks, and all 22 Alpine process proofs. The subsequent publishing run
-successfully pulled both published images without credentials and checked
-their source revision. The published container profile is Linux amd64.
+The container instructions describe development checkpoint
+[`103f5c4`](https://github.com/Narehood/Uptime-Canary/commit/103f5c45f64d788f02df0a6393ac2b3fdbd42f0b),
+which merged [PR #11](https://github.com/Narehood/Uptime-Canary/pull/11).
+The tested PR head `83596cc` passed native Windows amd64, Linux amd64 and
+Linux arm64 packaging with 22/22 process proofs on each platform, both Linux
+real-PM2 checks, Alpine runtime/race/Compose checks and both image builds.
+Protocol 18 is unchanged. Published containers are **Linux amd64 only**;
+native arm64 binary validation does not establish an arm64 container image.
 This is a testing checkpoint, not a tagged production release.
+
+The [publication run](https://github.com/Narehood/Uptime-Canary/actions/runs/40146550582)
+published both matching images and passed credential-free Docker pulls. Their
+`latest` and `sha-103f5c45f64d788f02df0a6393ac2b3fdbd42f0b` tags were also
+checked independently for anonymous registry access and the matching revision.
+
+**The normal container flow is now:** open the dashboard, create its first
+owner account, sign in, then select or add nodes. The bundled local node is
+added automatically. Dashboard accounts share one node list with
+administrator, editor and viewer permissions. The browser contacts only the
+dashboard; its server contacts the nodes. Node accounts remain separate.
+
+For NetBird, Tailscale or another reverse proxy, also read
+[VPN and reverse-proxy setup](VPN-and-Reverse-Proxy-Setup). An existing
+installation should use the upgrade steps below before changing its routes.
 
 Use a new test checkout for your first run. An existing checkout may already
 contain a private configuration and database; the initialization script leaves
@@ -20,7 +36,7 @@ an existing `.env` unchanged rather than creating a separate test installation.
 
 | Setup | Install on your computer | Dashboard |
 | --- | --- | --- |
-| Local source on Windows amd64 or Linux amd64/arm64, recommended for a first test | Git, Go 1.27.3, Node.js 24.13 or newer within version 24, and npm | `http://127.0.0.1:5173` |
+| Local source on Windows amd64 or Linux amd64/arm64 (optional direct-mode development) | Git, Go 1.27.3, Node.js 24.13 or newer within version 24, and npm | `http://127.0.0.1:5173` |
 | Docker Compose | Git, Docker with Compose, and Node.js 24 for the one-time secret-generation helper below | `http://127.0.0.1:18347` |
 | Portainer | A Linux amd64 Docker Standalone environment; images are pulled from GitHub | Your stack's published address, port `18347` by default |
 
@@ -33,6 +49,10 @@ PowerShell or OpenSSL as described below.
 
 ## Option 1: Run locally from source
 
+This optional Vite workflow uses direct node accounts and a browser-reachable
+node URL. To test dashboard-owned accounts and server-side node connections,
+use the Docker/Portainer options instead.
+
 Use PowerShell/Git Bash on Windows or a shell on Linux, with the prerequisites
 above installed. Native macOS operation is not an established supported profile;
 use Docker with Linux containers on macOS. Checks that depend on an
@@ -43,7 +63,7 @@ operating-system manager have their own platform requirements.
 ```sh
 git clone https://github.com/Narehood/Uptime-Canary.git Uptime-Canary-testing
 cd Uptime-Canary-testing
-git checkout 187afaedb0fa572f4168bff0cf88e34d7698b100
+git checkout 103f5c45f64d788f02df0a6393ac2b3fdbd42f0b
 ```
 
 The checkout command selects the tested checkpoint. It is normal for Git to
@@ -128,15 +148,26 @@ No `npm ci` is needed just to run the initializer: it uses Node's built-in
 modules. Node.js and npm are only needed on the host for that helper. If you
 prefer to supply secrets through Portainer instead, use option 3.
 
-Open:
+Open the dashboard at <http://127.0.0.1:18347>. The node's optional health
+endpoint is <http://127.0.0.1:3100/healthz>; its URL is **not** entered in the
+container dashboard's sign-in form. The bundle already supplies its private
+Docker destination to the dashboard server.
 
-- Dashboard: <http://127.0.0.1:18347>
-- Node health: <http://127.0.0.1:3100/healthz>
-- Node API address to enter in the dashboard: `http://127.0.0.1:3100`
+Read the private setup code from the **web/dashboard** container's logs:
 
-Use the generated admin token to sign in, then set a password as described
-above. The browser connects directly to the node; the static dashboard does
-not proxy API calls or hold the node's credentials.
+```sh
+docker compose --env-file .env -f deploy/portainer-stack.yml logs --tail 100 web
+```
+
+Create the owner account using that code, an account name and a 12-to-128-character
+password. The UI signs in automatically. The code also lives at
+`/identity/setup.code` inside the web container and stops working once an owner
+exists. Do not post that code or the logs containing it publicly. Later accounts
+are created by a dashboard administrator in **Accounts**.
+
+The node admin token enrolls the bundled node; it is not a dashboard login
+password. An existing node account does not become a dashboard account.
+Sign-in and account management work even while all monitoring nodes are down.
 
 Useful commands:
 
@@ -147,13 +178,23 @@ docker compose --env-file .env -f deploy/portainer-stack.yml stop
 docker compose --env-file .env -f deploy/portainer-stack.yml start
 ```
 
-The node uses separate named volumes for its database (`canary-data`) and
-identity state (`canary-identity`). Keep your Compose project/directory name
-stable so a later start selects the same volumes. Ordinary `docker compose down`
-keeps them; adding `--volumes` removes persistent data and is not a restart.
-Keep using the same Compose file and project name for that installation.
-The root `compose.yaml` remains an optional source-build setup, using
-`docker compose --profile web up --build -d` instead of these registry commands.
+There are four named volumes in the bundle:
+
+| Volume | Retained state |
+| --- | --- |
+| `canary-data` | Monitoring node database and history |
+| `canary-identity` | Monitoring node identity/sequence state |
+| `canary-dashboard-data` | Dashboard accounts, sessions and encrypted node registry |
+| `canary-dashboard-identity` | Dashboard decryption key and setup/identity material |
+
+Keep the Compose project/directory name stable so restarts select those same
+volumes. Ordinary `docker compose down` keeps them; `down --volumes` removes
+persistent data and is not a restart. Retain the dashboard database and its
+matching key, protecting the identity volume separately from database backups.
+Do not delete volumes to fix sign-in or enrollment.
+
+The root `compose.yaml` remains an optional source-build setup:
+`docker compose --profile web up --build -d`.
 
 ## Option 3: Portainer
 
@@ -192,7 +233,7 @@ remain attached. Portainer pulls the images from GHCR; it does not build them.
 for both services, set this optional stack variable:
 
 ```text
-CANARY_IMAGE_TAG=sha-187afaedb0fa572f4168bff0cf88e34d7698b100
+CANARY_IMAGE_TAG=sha-103f5c45f64d788f02df0a6393ac2b3fdbd42f0b
 ```
 
 Use the same image tag on all cluster nodes and upgrade them together. A commit
@@ -201,13 +242,52 @@ Available tags appear in [GitHub Packages](https://github.com/Narehood/Uptime-Ca
 and the [Container images workflow](https://github.com/Narehood/Uptime-Canary/actions/workflows/container-images.yml)
 records publishing and anonymous-pull checks.
 
-**Updating an older stack:** select the current `main` repository reference,
-or this guide's commit, rather than a pre-publication checkout. Remove old
-`CANARY_NODE_IMAGE=uptime-canary-node:development` and
-`CANARY_WEB_IMAGE=uptime-canary-web:development` overrides to use the registry
-defaults. Remove an old `CANARY_PULL_POLICY=never`, or set it to `missing`.
-Redeploy while retaining your node ID, tokens, stack name and both volumes.
-Explicit full image overrides remain available for your own registry or digest.
+### Upgrade an existing static-dashboard stack
+
+1. Keep the same stack/project name, node ID, admin/cluster tokens, and existing
+   `canary-data` and `canary-identity` volumes. Use the updated
+   `deploy/portainer-stack.yml` from `main`; pulling only a new web image does
+   not add its new environment settings and named volumes.
+2. Remove old `uptime-canary-*:development` image overrides and an old
+   `CANARY_PULL_POLICY=never`, unless deliberately using your own preloaded
+   images. Pull both matching GHCR images. The updated bundle supplies the
+   local node URL/token and declares both new dashboard volumes.
+3. Set `CANARY_CORS_ORIGINS` to the exact browser origin and redeploy the stack.
+   A container restart alone retains old environment values and port mappings.
+4. Create the separate dashboard owner using the setup code from the **web**
+   container's log. Your existing monitoring node accounts and data remain.
+5. After the new images are running, route the complete HTTPS origin, including
+   `/api/`, to the dashboard's port 18347. Remove any earlier separate `/api/`
+   target to the node's port 3100. Keep proxy authentication protecting the
+   complete origin. See the [proxy guide](VPN-and-Reverse-Proxy-Setup).
+
+Do not regenerate credentials or replace identity/database volumes as an
+upgrade step. Updating environment values requires redeployment of the affected
+stack with its existing name and volumes.
+
+### Create the first dashboard owner
+
+Open the dashboard container's **Logs** in Portainer and read its private setup
+code. On the dashboard page, enter that code, choose an account name and a
+12-to-128-character password, and confirm the password. The UI signs in after
+setup. Only the first owner uses this code; administrators create later users
+on **Accounts**, choosing administrator, editor or viewer.
+
+The shared **Nodes** list shows the bundled node automatically. Select it to
+open its monitors. A standalone dashboard can start with no nodes: sign in,
+then use **Nodes > Add node**. The node address must be reachable from the
+dashboard server/container, rather than from the browser device. Verification
+is read-only; confirm the returned node ID before adding it. Selecting another
+saved node needs no additional sign-in.
+
+If a local enrollment token was wrong, correct the deployment value and
+redeploy; unfinished enrollment retains its registration and retries. Its
+address can also be corrected before identity discovery. Disabling or moving
+an already proved local destination exposes Remove; provisioned credentials
+still require confirmed revocation at the old endpoint. Keep it reachable
+until removal completes. Do not wipe dashboard volumes. The detailed
+[deployment guide](https://github.com/Narehood/Uptime-Canary/blob/main/docs/portainer.md)
+describes recovery and adoption of a node registered manually.
 
 ### Choose the dashboard host port
 
@@ -225,25 +305,27 @@ actual Docker host's LAN address:
 ```text
 CANARY_WEB_PORT=18347
 CANARY_WEB_BIND_ADDRESS=192.168.1.20
-CANARY_BIND_ADDRESS=192.168.1.20
+CANARY_BIND_ADDRESS=127.0.0.1
 CANARY_CORS_ORIGINS=http://192.168.1.20:18347
 ```
 
-Then open the dashboard at `http://192.168.1.20:18347` and enter
-`http://192.168.1.20:3100` as its node API address. Both host bind-address
-settings default to `127.0.0.1`, so changing only the port does not make a
-loopback-only installation reachable from another computer. Keep loopback
-bindings if you are accessing it locally or through a host-local reverse proxy.
+Then open `http://192.168.1.20:18347`. No node API address is needed on the
+container dashboard's sign-in page. The example keeps the node's published
+API on host loopback; the bundled dashboard reaches it through Docker's private
+service network. Publish the node on a private interface only if remote
+dashboard servers or HA peers need to reach it.
 
-An existing `CANARY_WEB_PORT` override remains in effect. Update the exact
-`CANARY_CORS_ORIGINS` browser origin on every node whenever the dashboard's
-host port or address changes, then redeploy the affected Portainer stack(s).
-For the combined bundle, redeploy it once. With separate stacks, redeploy the
-node stack for CORS changes and the dashboard stack for host-port changes.
-A plain container restart retains its previous environment and port bindings.
-Compose users should use `docker compose up -d` with the same Compose file,
-project name and environment values originally used. Do not regenerate tokens
-or replace database/identity volumes to change a dashboard port.
+The dashboard bind address defaults to `127.0.0.1`, so changing only its port
+does not make it reachable from another computer. Keep loopback when accessing
+it locally or through a host-local reverse proxy. With a remote proxy, bind to
+the intended reachable private host interface.
+
+When the dashboard host port or hostname changes, update its exact external
+origin in `CANARY_CORS_ORIGINS` and redeploy the dashboard (or the combined
+bundle). The template passes this to `CANARY_DASHBOARD_ORIGINS`. Server-to-node
+requests send no browser Origin. Only a legacy direct/static dashboard needs
+the browser origin allowed on each monitoring node too. Relaunch native
+processes or redeploy affected containers; a plain restart keeps old settings.
 
 ### Generate the Portainer tokens
 
@@ -275,8 +357,11 @@ openssl rand -hex 32
 In Portainer's stack environment variables, paste only the generated value
 into each matching field; do not include the `CANARY_ADMIN_TOKEN=` or
 `CANARY_CLUSTER_TOKEN=` label in the value box. Keep the tokens private.
-Use the admin token for the first dashboard sign-in. Share the cluster token
-with future peer nodes, while giving each node its own admin token.
+Use the admin token as a node enrollment credential for the container
+dashboard. Dashboard sign-in uses its own owner account and password. Share
+the cluster token with future HA peers, while giving each node its own admin
+token. A standalone dashboard with no bundled node needs no enrollment token
+until you add a node.
 
 For your first node, `CANARY_NODE_ID=canary-main` is a valid choice. Choose it
 before the first startup, keep it stable and use a different ID for every
@@ -286,7 +371,8 @@ additional node. `CANARY_NODE_NAME` is the friendly display name.
 
 Use a dedicated test notification destination that you control.
 
-1. In **Monitors**, choose **New monitor** and select **Manual**. Name it
+1. In the container dashboard, select the intended registered node first.
+   In **Monitors**, choose **New monitor** and select **Manual**. Name it
    `Setup test`, assign it to `canary-1` (or your configured node), select **Up**
    and save. Wait for its observation to become Up.
 2. In **Channels**, create a notification channel for your test destination.
@@ -310,46 +396,51 @@ Unknown observation is not a healthy result and does not recover an outage.
 
 ## Access from another computer
 
-The default listeners are loopback-only. A browser on another computer cannot
-reach your node using that browser's `127.0.0.1`.
+For the container dashboard, the browser reaches the **dashboard only**. Give
+`CANARY_WEB_BIND_ADDRESS` the private host interface reachable from your LAN/VPN
+or reverse proxy, and allow the exact browser origin through
+`CANARY_CORS_ORIGINS`. Do not enter the browser's `127.0.0.1` as a remote host.
+Docker-internal `http://node:3100` belongs to the dashboard-to-node hop; the
+browser does not need to resolve it.
 
-For a LAN or VPN deployment:
+Use HTTPS for the external dashboard, and HTTPS or a trusted encrypted private
+network for server-to-node traffic. An HTTPS page can use a private HTTP node
+through the dashboard server without a browser mixed-content request. The
+dashboard container must still have working DNS and network routes to its
+registered nodes. Protect the complete external origin with your proxy policy.
+See [NetBird, Tailscale and other proxies](VPN-and-Reverse-Proxy-Setup).
 
-- Give the node an intended reachable interface: `CANARY_HOST` for a local
-  binary, or `CANARY_BIND_ADDRESS` for the container's published host port.
-- For the dashboard container, configure `CANARY_WEB_BIND_ADDRESS` as needed.
-  The local Vite development server also binds loopback by default; use the
-  container/static dashboard deployment for a shared installation.
-- Put the exact browser origin, including scheme and port, in
-  `CANARY_CORS_ORIGINS`. Relaunch a native node, or redeploy the container stack
-  to apply the changed environment. A URL path is not part of an
-  origin. `http://localhost:18347` and `http://127.0.0.1:18347` are different origins.
-- Enter a browser-reachable node URL in the dashboard. A Docker service name
-  such as `node` is not normally an address your browser can resolve.
-- Use HTTPS for traffic outside a trusted private network. An HTTPS dashboard
-  also needs an HTTPS node URL; otherwise browsers block mixed content.
-
-The node API carries bearer credentials and private configuration. Keep it on a
-trusted network/VPN or behind a properly configured HTTPS reverse proxy.
+For the optional Vite/direct-mode workflow, the browser contacts a node
+directly. That workflow still requires a browser-reachable node API URL,
+matching node CORS origins, and an HTTPS node when the page uses HTTPS.
+Node APIs carry credentials and private configuration; use private/VPN access
+or a properly secured HTTPS endpoint.
 
 ## Adding more nodes
 
-Start with one node working before adding HA:
+Start with one node working, then distinguish dashboard registration from HA
+peering:
 
-1. Give each node a unique persistent `CANARY_NODE_ID`, its own database and
-   identity directory/volumes, and its own admin/account credentials.
-2. Configure the same `CANARY_CLUSTER_TOKEN` on every peer. Keep it different
-   from the nodes' account tokens.
-3. Set `CANARY_PEERS` on each node to list the other nodes' IDs and API URLs.
-   For example, node `canary-home` could list
-   `[{"id":"canary-office","url":"http://10.0.0.12:3100"}]` on a trusted VPN.
-   Configure the reciprocal entry on `canary-office`.
-4. Use addresses each node can reach; `127.0.0.1` refers to that node's own
-   host/container. Relaunch native nodes after environment changes; for
-   containers, redeploy the stack so the containers receive the new settings.
-5. Assign the intended nodes to each monitor. Connecting a dashboard to two
-   nodes does not configure peering between them.
-6. Run matching versions: protocol 18 nodes reject peers using another protocol.
+1. Give every node a unique persistent `CANARY_NODE_ID`, its own database and
+   identity volumes, and its own administrator credentials.
+2. In the dashboard's shared **Nodes > Add node**, verify the node using its
+   private server-reachable origin and administrator enrollment credential.
+   Confirm the proved ID. The dashboard provisions dedicated role credentials
+   and stores them encrypted. All dashboard users see the same list; their
+   roles control access. No browser-side private route or extra login is needed.
+3. To make monitoring nodes HA peers as well, configure the same
+   `CANARY_CLUSTER_TOKEN` on them, distinct from their account tokens.
+4. Set reciprocal `CANARY_PEERS` entries using node-reachable API origins, for
+   example `[{"id":"canary-office","url":"http://10.0.0.12:3100"}]` from
+   `canary-home`, and a matching entry back from `canary-office`. Redeploy
+   affected containers after changing the environment.
+5. Assign the intended nodes to each monitor. Registering a node does not
+   configure peering, change its identity or copy an unrelated cluster's
+   monitoring configuration. A selected entry node shows its own cluster's
+   replicated view; the dashboard does not combine unrelated monitor lists.
+6. Use matching versions across peers. Protocol 18 rejects another peer
+   protocol. The published images here are amd64; use the validated native
+   arm64 profile when appropriate rather than assuming an arm64 image exists.
 
 An outage recovers only when all assigned nodes have fresh Up observations.
 During a partition, independent sides may each send an alert. Duplicates are
@@ -364,16 +455,18 @@ permitted; the system does not promise global exactly-once notification delivery
 | Initializer says `.env` already exists | It preserved your existing settings. Use those credentials for that installation, or choose a separate test checkout. |
 | Portainer says `No such image: uptime-canary-node:development` or `uptime-canary-web:development` | Select the current `main` repository reference and `deploy/portainer-stack.yml`. Remove old local-development image overrides and `CANARY_PULL_POLICY=never`, then redeploy. The updated stack pulls both GHCR images automatically. |
 | Node health URL does not open | Check the node terminal/container logs, port 3100 availability, bind address and firewall. |
-| Dashboard loads but cannot connect | Check the browser-reachable API URL, CORS origin, HTTPS/mixed content and node health. |
-| Admin token is rejected | Use the account token for that node. Bootstrap variables only initialize an empty account database; editing them does not reset existing credentials. See the authentication recovery documentation. |
+| Container dashboard loads but sign-in fails | Route all paths, including `/api/`, to port 18347; allow the dashboard origin, preserve its Authorization header and complete proxy sign-in. Node availability does not control dashboard login. |
+| A registered node cannot be reached | Check its saved URL, DNS, private routing, certificate and enrollment credential from the dashboard container. Browser VPN access alone is insufficient. |
+| Admin token is rejected | A node enrollment token is not a dashboard login. Use the dashboard account/password for sign-in and a current node administrator token for enrollment. Bootstrap variables only initialize an empty account database; editing them does not reset existing credentials. See the authentication recovery documentation. |
 | A monitor remains Pending | Check its required local service/socket/account and worker availability. For PM2, only version 6.0.8 is in the tested profile; actual Windows PM2 interoperability remains unverified. |
 | Recovery does not arrive | First confirm a down notification was accepted for that destination and every assigned node now has fresh Up observations. |
 | Data seems missing after a container restart | Check the Compose project name and that the original database and identity volumes are attached. |
 
 ## Keep data and upgrades deliberate
 
-Retain the database, its separately stored identity state and your private
-configuration. Use the documented
+Retain node databases and identity state, the dashboard account database and
+its matching retained decryption key, and your private deployment configuration.
+Use the documented
 [backup and restore procedure](https://github.com/Narehood/Uptime-Canary/blob/main/docs/backups.md)
 rather than copying an active SQLite file or rolling identity state back with
 an old database. Upgrade cluster members together.
@@ -381,6 +474,8 @@ an old database. Upgrade cluster members together.
 Further reference:
 
 - [README quickstart](https://github.com/Narehood/Uptime-Canary#quickstart)
+- [VPN and reverse-proxy setup](VPN-and-Reverse-Proxy-Setup)
+- [Dashboard accounts and node registry](https://github.com/Narehood/Uptime-Canary/blob/main/docs/dashboard-control-plane.md)
 - [Authentication and account recovery](https://github.com/Narehood/Uptime-Canary/blob/main/docs/authentication.md)
 - [Notification configuration and delivery](https://github.com/Narehood/Uptime-Canary/blob/main/docs/notifications.md)
 - [PM2 deployment prerequisites](https://github.com/Narehood/Uptime-Canary/blob/main/docs/pm2-monitors.md)
